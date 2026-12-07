@@ -1,0 +1,5 @@
+config:
+  baseURL: ""
+service:
+  type: NodePort
+  nodePort: 32575

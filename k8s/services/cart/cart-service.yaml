@@ -1,0 +1,73 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cart-service
+  namespace: default
+  labels:
+    app: cart-service
+    app.kubernetes.io/version: "v1"
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: cart-service
+  template:
+    metadata:
+      labels:
+        app: cart-service
+        version: v1
+    spec:
+      containers:
+      - name: cart-service
+        image: ghcr.io/pawanbattu/devday-ecommerce-cart-service:latest
+        env:
+        - name: PORT
+          value: "50052"
+        - name: POSTGRES_HOST
+          value: "postgres"
+        - name: POSTGRES_PORT
+          value: "5432"
+        - name: OTEL_SERVICE_NAME
+          value: "cart-service"
+        - name: OTEL_EXPORTER_OTLP_ENDPOINT
+          value: "http://jaeger:4317"
+        envFrom:
+        - secretRef:
+            name: app-secrets
+        ports:
+        - containerPort: 50052
+        startupProbe:
+          tcpSocket:
+            port: 50052
+          initialDelaySeconds: 2
+          periodSeconds: 2
+          failureThreshold: 30
+        readinessProbe:
+          tcpSocket:
+            port: 50052
+          initialDelaySeconds: 0
+          periodSeconds: 120
+          timeoutSeconds: 3
+          failureThreshold: 3
+        livenessProbe:
+          tcpSocket:
+            port: 50052
+          initialDelaySeconds: 10
+          periodSeconds: 120
+          timeoutSeconds: 3
+          failureThreshold: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cart-service
+  namespace: default
+  labels:
+    istio.io/use-waypoint: default-waypoint
+spec:
+  selector:
+    app: cart-service
+  ports:
+  - name: grpc
+    port: 50052
+    targetPort: 50052

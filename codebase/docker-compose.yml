@@ -1,0 +1,197 @@
+services:
+  jaeger:
+    image: jaegertracing/all-in-one:latest
+    container_name: devday-jaeger
+    ports:
+      - "16686:16686" # Jaeger Web UI
+      - "4317:4317"   # OTLP gRPC port
+    environment:
+      - QUERY_UI_CONFIG=/etc/jaeger/jaeger-ui.json
+    volumes:
+      - ./jaeger-ui.json:/etc/jaeger/jaeger-ui.json:ro
+
+  postgres:
+    build:
+      context: .
+      dockerfile: database/Dockerfile
+    container_name: devday-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-devday_ecommerce}
+      POSTGRES_USER: ${POSTGRES_USER:-devday}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-devday}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      # - ./database/migrations/001_init.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
+      # - ./database/seed/seed.sql:/docker-entrypoint-initdb.d/02_seed.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-devday} -d ${POSTGRES_DB:-devday_ecommerce}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  auth-service:
+    build:
+      context: .
+      dockerfile: services/auth/Dockerfile
+    container_name: devday-auth-service
+    ports:
+      - "50051:50051"
+    environment:
+      PORT: 50051
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-devday_ecommerce}
+      POSTGRES_USER: ${POSTGRES_USER:-devday}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-devday}
+      OTEL_SERVICE_NAME: auth-service
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+      JWT_SECRET: ${JWT_SECRET:-devday-demo-jwt-secret-key-2026}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      jaeger:
+        condition: service_started
+
+  catalog-service:
+    build:
+      context: .
+      dockerfile: services/catalog/Dockerfile
+    container_name: devday-catalog-service
+    ports:
+      - "50054:50054"
+    environment:
+      PORT: 50054
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-devday_ecommerce}
+      POSTGRES_USER: ${POSTGRES_USER:-devday}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-devday}
+      OTEL_SERVICE_NAME: catalog-service
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+    depends_on:
+      postgres:
+        condition: service_healthy
+      jaeger:
+        condition: service_started
+
+  cart-service:
+    build:
+      context: .
+      dockerfile: services/cart/Dockerfile
+    container_name: devday-cart-service
+    ports:
+      - "50052:50052"
+    environment:
+      PORT: 50052
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-devday_ecommerce}
+      POSTGRES_USER: ${POSTGRES_USER:-devday}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-devday}
+      OTEL_SERVICE_NAME: cart-service
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+    depends_on:
+      postgres:
+        condition: service_healthy
+      jaeger:
+        condition: service_started
+
+  order-service:
+    build:
+      context: .
+      dockerfile: services/order/Dockerfile
+    container_name: devday-order-service
+    ports:
+      - "50053:50053"
+    environment:
+      PORT: 50053
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-devday_ecommerce}
+      POSTGRES_USER: ${POSTGRES_USER:-devday}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-devday}
+      OTEL_SERVICE_NAME: order-service
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+    depends_on:
+      postgres:
+        condition: service_healthy
+      jaeger:
+        condition: service_started
+
+  mediator:
+    build:
+      context: .
+      dockerfile: mediator/Dockerfile
+    container_name: devday-mediator
+    volumes:
+      - ./mediator/src:/app/mediator/src:ro
+    command: ["npx", "tsx", "watch", "src/index.ts"]
+    ports:
+      - "8080:8080"
+    environment:
+      PORT: 8080
+      AUTH_SERVICE_URL: auth-service:50051
+      CATALOG_SERVICE_URL: catalog-service:50054
+      CART_SERVICE_URL: cart-service:50052
+      ORDER_SERVICE_URL: order-service:50053
+      OTEL_SERVICE_NAME: mediator
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+      JWT_SECRET: ${JWT_SECRET:-devday-demo-jwt-secret-key-2026}
+    depends_on:
+      - auth-service
+      - catalog-service
+      - cart-service
+      - order-service
+      - jaeger
+
+  frontend:
+      build:
+        context: .
+        dockerfile: frontend/Dockerfile
+      container_name: devday-frontend
+      ports:
+        - "5173:80"
+      environment:
+        - VITE_API_BASE_URL=http://localhost:8080
+      depends_on:
+        - mediator
+  mcp-adapter:
+    build:
+      context: ./mediator-mcp
+      dockerfile: Dockerfile
+    #image: ghcr.io/pawanbattu/devday-ecommerce-mcp-adapter:latest
+    container_name: mcp-adapter
+    restart: unless-stopped
+    environment:
+      PORT: "3000"
+      # Point this at your mediator service. If mediator is running via
+      # its own docker-compose / on the same Docker network, use its
+      # service/container name instead of localhost.
+      MEDIATOR_URL: "http://10.43.102.103/api"
+    ports:
+      - "3000:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+  mcp-chatbot-server:
+    build:
+      context: ./mcp-chat-ui
+      dockerfile: Dockerfile
+    #image: ghcr.io/pawanbattu/devday-ecommerce-mcp-adapter:latest
+    container_name: mcp-chatbot-server
+    restart: unless-stopped
+    environment:
+      OPENROUTER_API_KEY: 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
+      MODEL_NAME: openrouter/free
+      MCP_SERVER_URL: http://mcp-adapter:3000/mcp
+      UI_PORT: 4000
+    ports:
+      - "4000:4000"
+
+volumes:
+  postgres_data:

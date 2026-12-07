@@ -1,0 +1,48 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kiali
+  namespace: istio-system
+  labels:
+    app: kiali
+    app.kubernetes.io/instance: kiali
+    app.kubernetes.io/name: kiali
+    app.kubernetes.io/part-of: kiali
+data:
+  config.yaml: |
+    auth:
+      strategy: anonymous
+    deployment:
+      instance_name: kiali
+      namespace: istio-system
+    external_services:
+      custom_dashboards:
+        enabled: true
+      grafana:
+        enabled: true
+        external_url: "http://grafana.observability:80"
+        internal_url: "http://grafana.observability:80"
+      istio:
+        root_namespace: istio-system
+      prometheus:
+        enabled: true
+        url: "http://prometheus-server.observability:80"
+      tracing:
+        enabled: false
+    kiali_feature_flags:
+      custom_workload_types: []
+      disabled_features: []
+      gateway_api_classes:
+      - className: "apisix"
+        name: "APISIX"
+        equalsIgnoreCase: true
+      - className: "apisix-gateway"
+        name: "APISIX Gateway"
+        equalsIgnoreCase: true
+      validations:
+        ignore:
+        - KIA1301
+        - KIA1504
+    server:
+      port: 20001
+      web_root: /kiali

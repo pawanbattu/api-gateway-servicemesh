@@ -1,0 +1,45 @@
+server:
+  prefixURL: ""
+  baseURL: ""
+  service:
+    type: NodePort
+    nodePort: 30252
+  persistentVolume:
+    enabled: true
+    size: 8Gi
+extraScrapeConfigs: |
+  - job_name: 'istio-envoy'
+    metrics_path: '/stats/prometheus'
+    kubernetes_sd_configs:
+    - role: pod
+    relabel_configs:
+    - source_labels: [__meta_kubernetes_pod_container_port_number]
+      action: keep
+      regex: "15090"
+    - action: labelmap
+      regex: __meta_kubernetes_pod_label_(.+)
+    - source_labels: [__meta_kubernetes_namespace]
+      action: replace
+      target_label: namespace
+    - source_labels: [__meta_kubernetes_pod_name]
+      action: replace
+      target_label: pod
+
+  - job_name: 'ztunnel'
+    kubernetes_sd_configs:
+    - role: pod
+    relabel_configs:
+    - source_labels: [__meta_kubernetes_pod_container_port_number]
+      action: keep
+      regex: "15020"
+    - source_labels: [__meta_kubernetes_pod_label_app]
+      action: keep
+      regex: "ztunnel"
+    - action: labelmap
+      regex: __meta_kubernetes_pod_label_(.+)
+    - source_labels: [__meta_kubernetes_namespace]
+      action: replace
+      target_label: namespace
+    - source_labels: [__meta_kubernetes_pod_name]
+      action: replace
+      target_label: pod

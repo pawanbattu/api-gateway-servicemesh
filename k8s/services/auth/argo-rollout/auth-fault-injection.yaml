@@ -1,0 +1,29 @@
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: auth-service-retry
+  namespace: default
+spec:
+  hosts:
+  - auth-service
+  http:
+  - name: primary
+    # Fault injection is applied at the HTTP rule level
+    fault:
+      abort:
+        percentage:
+          value: 20.0 # Aborts 20% of total traffic (matching your 20% canary split)
+        httpStatus: 500
+    route:
+    - destination:
+        host: auth-service
+        subset: stable
+      weight: 80
+    - destination:
+        host: auth-service
+        subset: canary
+      weight: 20
+    retries:
+      attempts: 3
+      perTryTimeout: 2s
+      retryOn: 5xx,connect-failure,refused-stream,unavailable,cancelled,internal

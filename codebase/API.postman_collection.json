@@ -1,0 +1,402 @@
+{
+	"item": [
+		{
+			"name": "Catalog Service",
+			"item": [
+				{
+					"name": "Get All Products",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{devDayBackendBaseUrl}}/products",
+							"host": [
+								"{{devDayBackendBaseUrl}}"
+							],
+							"path": [
+								"products"
+							]
+						},
+						"description": "Retrieves the full list of available ecommerce products."
+					},
+					"response": []
+				},
+				{
+					"name": "Get Product by ID",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{devDayBackendBaseUrl}}/products/:id",
+							"host": [
+								"{{devDayBackendBaseUrl}}"
+							],
+							"path": [
+								"products",
+								":id"
+							],
+							"variable": [
+								{
+									"key": "id",
+									"value": "1",
+									"description": "Product ID"
+								}
+							]
+						},
+						"description": "Fetches details and stock level for a specific product by ID."
+					},
+					"response": []
+				}
+			]
+		},
+		{
+			"name": "Auth Service",
+			"item": [
+				{
+					"name": "Register User",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json",
+								"type": "text"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"email\": \"user@example.com\",\n  \"password\": \"securepassword\",\n  \"name\": \"John Doe\"\n}"
+						},
+						"url": {
+							"raw": "{{devDayBackendBaseUrl}}/register",
+							"host": [
+								"{{devDayBackendBaseUrl}}"
+							],
+							"path": [
+								"register"
+							]
+						},
+						"description": "Registers a new user account with hashed password credentials."
+					},
+					"response": []
+				},
+				{
+					"name": "Login User",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"var jsonData = pm.response.json();",
+									"if (jsonData.token) {",
+									"    pm.collectionVariables.set('devDayToken', jsonData.token);",
+									"}"
+								],
+								"type": "text/javascript",
+								"packages": {},
+								"requests": {}
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json",
+								"type": "text"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"email\": \"tester@devday.com\",\n  \"password\": \"Password123!\"\n}"
+						},
+						"url": {
+							"raw": "{{devDayBackendBaseUrl}}/login",
+							"host": [
+								"{{devDayBackendBaseUrl}}"
+							],
+							"path": [
+								"login"
+							]
+						},
+						"description": "Authenticates user credentials and returns a JWT access token."
+					},
+					"response": []
+				}
+			]
+		},
+		{
+			"name": "Cart Service",
+			"item": [
+				{
+					"name": "Get Cart",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{devDayToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{devDayBackendBaseUrl}}/cart",
+							"host": [
+								"{{devDayBackendBaseUrl}}"
+							],
+							"path": [
+								"cart"
+							]
+						},
+						"description": "Retrieves the active shopping cart and item list for the logged-in user."
+					},
+					"response": []
+				},
+				{
+					"name": "Create Cart",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{devDayToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json",
+								"type": "text"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"productId\": \"a1111111-0000-0000-0000-000000000002\",\n  \"quantity\": 1\n}"
+						},
+						"url": {
+							"raw": "{{devDayBackendBaseUrl}}/cart",
+							"host": [
+								"{{devDayBackendBaseUrl}}"
+							],
+							"path": [
+								"cart"
+							]
+						},
+						"description": "Initializes or adds items to the active shopping cart."
+					},
+					"response": []
+				},
+				{
+					"name": "Update Cart Item",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{devDayToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "PUT",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json",
+								"type": "text"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"quantity\": 2\n}"
+						},
+						"url": {
+							"raw": "{{devDayBackendBaseUrl}}/cart/:id",
+							"host": [
+								"{{devDayBackendBaseUrl}}"
+							],
+							"path": [
+								"cart",
+								":id"
+							],
+							"variable": [
+								{
+									"key": "id",
+									"value": "a1111111-0000-0000-0000-000000000002",
+									"description": "Cart Item ID"
+								}
+							]
+						},
+						"description": "Updates a product and specified quantity in the user's shopping cart."
+					},
+					"response": []
+				},
+				{
+					"name": "Remove Item from Cart",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{devDayToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "DELETE",
+						"header": [],
+						"url": {
+							"raw": "{{devDayBackendBaseUrl}}/cart/:id",
+							"host": [
+								"{{devDayBackendBaseUrl}}"
+							],
+							"path": [
+								"cart",
+								":id"
+							],
+							"variable": [
+								{
+									"key": "id",
+									"value": "a1111111-0000-0000-0000-000000000002",
+									"description": "Cart Item ID"
+								}
+							]
+						},
+						"description": "Removes a specific item entry from the user's active shopping cart."
+					},
+					"response": []
+				}
+			]
+		},
+		{
+			"name": "Order Service",
+			"item": [
+				{
+					"name": "Get Orders",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{devDayToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{devDayBackendBaseUrl}}/orders",
+							"host": [
+								"{{devDayBackendBaseUrl}}"
+							],
+							"path": [
+								"orders"
+							]
+						},
+						"description": "Retrieves order history and status records for the authenticated user."
+					},
+					"response": []
+				},
+				{
+					"name": "Get Order by ID",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{devDayToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{devDayBackendBaseUrl}}/orders/:id",
+							"host": [
+								"{{devDayBackendBaseUrl}}"
+							],
+							"path": [
+								"orders",
+								":id"
+							],
+							"variable": [
+								{
+									"key": "id",
+									"value": "c4125ade-9d3b-40fe-a823-106adc1eaef6",
+									"description": "Order ID"
+								}
+							]
+						},
+						"description": "Retrieves specific order details and status records by ID for the authenticated user."
+					},
+					"response": []
+				},
+				{
+					"name": "Create Order",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{devDayToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json",
+								"type": "text"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"shippingAddress\": \"123 Main St, City, Country\"\n}"
+						},
+						"url": {
+							"raw": "{{devDayBackendBaseUrl}}/orders",
+							"host": [
+								"{{devDayBackendBaseUrl}}"
+							],
+							"path": [
+								"orders"
+							]
+						},
+						"description": "Converts active cart items into a placed order and updates inventory."
+					},
+					"response": []
+				}
+			]
+		}
+	],
+	"variable": [
+		{
+			"key": "devDayBackendBaseUrl",
+			"value": "http://localhost:8080",
+			"type": "string"
+		},
+		{
+			"key": "devDayToken",
+			"value": "",
+			"type": "string"
+		}
+	]
+}

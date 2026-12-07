@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MCP E-Commerce Assistant</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <style>
+    .prose table { border-collapse: collapse; width: 100%; margin: 0.5rem 0; }
+    .prose th, .prose td { border: 1px solid #374151; padding: 0.4rem 0.6rem; text-align: left; }
+    .prose th { background-color: #1f2937; }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 h-screen flex flex-col font-sans">
+
+  <!-- Header -->
+  <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur px-6 py-4 flex items-center justify-between">
+    <div class="flex items-center gap-3">
+      <div class="h-3 w-3 rounded-full bg-emerald-500 animate-pulse"></div>
+      <h1 class="font-semibold text-lg tracking-wide text-white">devday-ecommerce-mcp UI</h1>
+    </div>
+    <button onclick="clearChat()" class="text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-1.5 rounded-lg transition border border-slate-700">
+      Reset Session
+    </button>
+  </header>
+
+  <!-- Chat Log -->
+  <main id="chat-log" class="flex-1 overflow-y-auto p-6 space-y-6 max-w-4xl w-full mx-auto">
+    <div class="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 text-slate-400 text-sm">
+      👋 Welcome! Ask me to browse products, register, log in, or manage your shopping cart and orders.
+    </div>
+  </main>
+
+  <!-- Input Footer -->
+  <footer class="border-t border-slate-800 bg-slate-900 p-4">
+    <div class="max-w-4xl mx-auto flex gap-3">
+      <input 
+        type="text" 
+        id="user-input" 
+        placeholder="e.g., List all products, or log in as john@example.com..." 
+        onkeydown="if(event.key === 'Enter') sendMessage()"
+        class="flex-1 bg-slate-950 border border-slate-700/80 focus:border-indigo-500 rounded-xl px-4 py-3 text-slate-100 placeholder-slate-500 focus:outline-none transition text-sm"
+      />
+      <button 
+        onclick="sendMessage()" 
+        id="send-btn"
+        class="bg-indigo-600 hover:bg-indigo-500 text-white font-medium px-5 py-3 rounded-xl transition text-sm flex items-center gap-2">
+        Send
+      </button>
+    </div>
+  </footer>
+
+  <script>
+    let conversationHistory = [];
+
+    function clearChat() {
+      conversationHistory = [];
+      document.getElementById('chat-log').innerHTML = `
+        <div class="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 text-slate-400 text-sm">
+          Session cleared. What would you like to do next?
+        </div>`;
+    }
+
+    function appendMessage(role, text, toolsUsed = []) {
+      const log = document.getElementById('chat-log');
+      const wrapper = document.createElement('div');
+      wrapper.className = `flex ${role === 'user' ? 'justify-end' : 'justify-start'}`;
+
+      let toolsBadge = '';
+      if (toolsUsed && toolsUsed.length > 0) {
+        toolsBadge = `
+          <div class="flex flex-wrap gap-1 mb-2">
+            ${toolsUsed.map(t => `<span class="bg-indigo-950/80 border border-indigo-500/30 text-indigo-300 text-[10px] font-mono px-2 py-0.5 rounded-md">⚡ tool: ${t}</span>`).join('')}
+          </div>`;
+      }
+
+      const bubbleClass = role === 'user' 
+        ? 'bg-indigo-600 text-white rounded-2xl rounded-tr-none px-4 py-3 max-w-[80%]'
+        : 'bg-slate-900 border border-slate-800 text-slate-200 rounded-2xl rounded-tl-none px-5 py-4 max-w-[85%] prose prose-invert text-sm';
+
+      const content = role === 'user' ? text : marked.parse(text);
+
+      wrapper.innerHTML = `
+        <div class="${bubbleClass}">
+          ${toolsBadge}
+          <div>${content}</div>
+        </div>`;
+
+      log.appendChild(wrapper);
+      log.scrollTop = log.scrollHeight;
+    }
+
+    function showLoading() {
+      const log = document.getElementById('chat-log');
+      const loader = document.createElement('div');
+      loader.id = 'loading-indicator';
+      loader.className = 'flex justify-start';
+      loader.innerHTML = `
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl rounded-tl-none px-4 py-3 text-slate-400 text-xs flex items-center gap-2">
+          <div class="h-2 w-2 bg-indigo-500 rounded-full animate-ping"></div>
+          Processing MCP tools...
+        </div>`;
+      log.appendChild(loader);
+      log.scrollTop = log.scrollHeight;
+    }
+
+    function removeLoading() {
+      const el = document.getElementById('loading-indicator');
+      if (el) el.remove();
+    }
+
+    async function sendMessage() {
+      const input = document.getElementById('user-input');
+      const text = input.value.trim();
+      if (!text) return;
+
+      appendMessage('user', text);
+      conversationHistory.push({ role: 'user', content: text });
+      input.value = '';
+
+      showLoading();
+
+      try {
+        const res = await fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ messages: conversationHistory })
+        });
+        const data = await res.json();
+        removeLoading();
+
+        if (data.error) {
+          appendMessage('assistant', `⚠️ **Error:** ${data.error}`);
+        } else {
+          conversationHistory.push({ role: 'assistant', content: data.content });
+          appendMessage('assistant', data.content, data.toolsUsed);
+        }
+      } catch (err) {
+        removeLoading();
+        appendMessage('assistant', `⚠️ **Network Error:** Could not contact the server.`);
+      }
+    }
+  </script>
+</body>
+</html>

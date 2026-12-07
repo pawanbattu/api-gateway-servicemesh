@@ -1,0 +1,16 @@
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: catalog-service-retry
+  namespace: default
+spec:
+  hosts:
+  - catalog-service
+  http:
+  - route:
+    - destination:
+        host: catalog-service
+    retries:
+      attempts: 3
+      perTryTimeout: 2s
+      retryOn: 5xx,connect-failure,refused-stream,unavailable,cancelled,internal

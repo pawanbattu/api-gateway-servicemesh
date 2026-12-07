@@ -1,0 +1,16 @@
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: auth-service-retry
+  namespace: default
+spec:
+  hosts:
+  - auth-service
+  http:
+  - route:
+    - destination:
+        host: auth-service
+    retries:
+      attempts: 3
+      perTryTimeout: 2s
+      retryOn: 5xx,connect-failure,refused-stream,unavailable,cancelled,internal

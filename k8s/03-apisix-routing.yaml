@@ -1,0 +1,312 @@
+# ============================================================
+# 1. RBAC Permissions
+# ============================================================
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: apisix-gateway-api-access
+rules:
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["ingressclasses"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["services", "endpoints", "endpointslices", "pods", "namespaces", "secrets", "configmaps"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apisix.apache.org"]
+    resources: ["gatewayproxies", "apisixpluginconfigs", "apisixroutes", "apisixupstreams"]
+    verbs: ["get", "list", "watch", "update", "patch"]
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: apisix-gateway-api-binding
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: apisix-gateway-api-access
+subjects:
+  - kind: ServiceAccount
+    name: apisix-ingress-controller
+    namespace: ingress-apisix
+  - kind: ServiceAccount
+    name: apisix
+    namespace: ingress-apisix
+
+---
+# ============================================================
+# 2. Data Plane Link (IngressClass -> GatewayProxy)
+# ============================================================
+apiVersion: networking.k8s.io/v1
+kind: IngressClass
+metadata:
+  name: apisix
+spec:
+  controller: apisix.apache.org/apisix-ingress-controller
+  parameters:
+    apiGroup: apisix.apache.org
+    kind: GatewayProxy
+    name: apisix-config
+    namespace: ingress-apisix
+    scope: Namespace
+
+---
+apiVersion: apisix.apache.org/v1alpha1
+kind: GatewayProxy
+metadata:
+  name: apisix-config
+  namespace: ingress-apisix
+spec:
+  provider:
+    type: ControlPlane
+    controlPlane:
+      service:
+        name: apisix-admin
+        port: 9180
+      auth:
+        type: AdminKey
+        adminKey:
+          value: edd1c9f034335f136f87ad84b625c8f1
+
+---
+# ============================================================
+# 3. Rate Limiting Plugin Configurations
+# ============================================================
+apiVersion: apisix.apache.org/v2
+kind: ApisixPluginConfig
+metadata:
+  name: public-rate-limit
+  namespace: default
+spec:
+  plugins:
+    - name: limit-count
+      enable: true
+      config:
+        key_type: var
+        key: "remote_addr" # Prevents X-Forwarded-For spoofing
+        count: 120
+        time_window: 10
+        rejected_code: 429
+        rejected_msg: '{"error": "Too many requests, please slow down."}'
+        policy: redis
+        redis_host: "redis.default.svc.cluster.local"
+        redis_port: 6379
+        redis_timeout: 1000 # 1s timeout so APISIX doesn't hang if Redis degrades
+        show_limit_quota_header: true # Exposes X-RateLimit-Limit & Remaining headers
+---
+apiVersion: apisix.apache.org/v2
+kind: ApisixPluginConfig
+metadata:
+  name: protected-rate-limit
+  namespace: default
+spec:
+  plugins:
+    - name: limit-count
+      enable: true
+      config:
+        key_type: var
+        key: "consumer_name" # Identifies user via APISIX authenticated consumer name
+        count: 300
+        time_window: 10
+        rejected_code: 429
+        rejected_msg: '{"error": "Account rate limit exceeded. Please slow down."}'
+        policy: redis
+        redis_host: "redis.default.svc.cluster.local"
+        redis_port: 6379
+        redis_timeout: 1000 # 1s timeout safeguard
+        show_limit_quota_header: true # Sends X-RateLimit-* headers to the client
+
+---
+# ============================================================
+# 4. Caching + Rate Limiting for Products
+# ============================================================
+apiVersion: apisix.apache.org/v2
+kind: ApisixPluginConfig
+metadata:
+  name: products-cache-config
+  namespace: default
+spec:
+  plugins:
+    - name: limit-count
+      enable: true
+      config:
+        key_type: var
+        key: "remote_addr"           # Safe IP extraction
+        count: 200                   # Allows higher throughput for catalog browsing
+        time_window: 10
+        rejected_code: 429
+        rejected_msg: '{"error": "Too many catalog requests, please slow down."}'
+        policy: redis
+        redis_host: "redis.default.svc.cluster.local"
+        redis_port: 6379
+        redis_timeout: 1000
+        show_limit_quota_header: true
+
+    - name: proxy-cache
+      enable: true
+      config:
+        cache_method:
+          - GET
+          - HEAD
+        cache_http_status:
+          - 200
+        cache_key:
+          - "$host"
+          - "$uri"
+          - "$arg_category"   # Whitelisted parameter
+          - "$arg_page"       # Whitelisted parameter
+          - "$arg_limit"      # Whitelisted parameter
+          - "$arg_sort"       # Whitelisted parameter
+        cache_ttl: 300               # 5 minutes
+        cache_zone: "disk_cache_one"
+        cache_bypass:
+          - "$arg_bypass"
+        response_headers:
+          X-Cache-Status: "$upstream_cache_status" # Exposes HIT/MISS status for debugging
+
+---
+# ============================================================
+# 5. Public Routes (with priorities)
+# ============================================================
+apiVersion: apisix.apache.org/v2
+kind: ApisixRoute
+metadata:
+  name: devday-public-routes
+  namespace: default
+spec:
+  ingressClassName: apisix
+  http:
+    - name: backend-api
+      priority: 10
+      match:
+        paths:
+          - /api/register
+          - /api/login
+          - /api/ready
+      plugins:
+        - name: proxy-rewrite
+          enable: true
+          config:
+            regex_uri: ["^/api/(.*)", "/$1"]
+      plugin_config_name: public-rate-limit
+      backends:
+        - serviceName: mediator
+          servicePort: 8080
+    - name: frontend-catchall
+      priority: 1
+      match:
+        paths:
+          - /*
+      plugin_config_name: public-rate-limit
+      backends:
+        - serviceName: frontend
+          servicePort: 80
+    - name: chatbot-api
+      priority: 10
+      match:
+        paths:
+          - /api/chat
+      plugin_config_name: public-rate-limit
+      backends:
+        - serviceName: mcp-chatbot
+          servicePort: 4000
+---
+# ============================================================
+# 6. Products Route (priority set to 10)
+# ============================================================
+apiVersion: apisix.apache.org/v2
+kind: ApisixRoute
+metadata:
+  name: devday-products-route
+  namespace: default
+spec:
+  ingressClassName: apisix
+  http:
+    - name: products-api
+      priority: 10
+      match:
+        paths:
+          - /api/products*
+      plugins:
+        - name: proxy-rewrite
+          enable: true
+          config:
+            regex_uri: ["^/api/(.*)", "/$1"]
+      plugin_config_name: products-cache-config
+      backends:
+        - serviceName: mediator
+          servicePort: 8080
+
+---
+# ============================================================
+# 7. Protected Routes (priority set to 10)
+# ============================================================
+apiVersion: apisix.apache.org/v2
+kind: ApisixRoute
+metadata:
+  name: devday-protected-routes
+  namespace: default
+spec:
+  ingressClassName: apisix
+  http:
+    - name: protected-api
+      priority: 10
+      match:
+        paths:
+          - /api/cart*
+          - /api/orders*
+      plugin_config_name: jwt-auth-config
+      plugins:
+        - name: proxy-rewrite
+          enable: true
+          config:
+            regex_uri: ["^/api/(.*)", "/$1"]
+        - name: limit-count
+          enable: true
+          config:
+            key_type: var
+            key: "consumer_name"     # Tracks per authenticated user identity
+            count: 150               # 150 req/min accommodates cart updates & order polling
+            time_window: 10
+            rejected_code: 429
+            rejected_msg: '{"error": "Cart/Order request limit exceeded."}'
+            policy: redis            # Fixed: Cluster-wide enforcement across APISIX pods
+            redis_host: "redis.default.svc.cluster.local"
+            redis_port: 6379
+            redis_timeout: 1000
+            show_limit_quota_header: true
+            
+      backends:
+        - serviceName: mediator
+          servicePort: 8080
+
+---
+# ============================================================
+# 8. JWT Plugin Configuration
+# ============================================================
+apiVersion: apisix.apache.org/v2
+kind: ApisixPluginConfig
+metadata:
+  name: jwt-auth-config
+  namespace: default
+spec:
+  plugins:
+    - name: jwt-auth
+      enable: true
+
+---
+# ============================================================
+# 9. Consumer Configuration
+# ============================================================
+apiVersion: apisix.apache.org/v2
+kind: ApisixConsumer
+metadata:
+  name: frontend-consumer
+  namespace: default
+spec:
+  ingressClassName: apisix
+  authParameter:
+    jwtAuth:
+      value:
+        key: "frontend-web-app"
+        secret: "devday-jwt-secret-key-2026"

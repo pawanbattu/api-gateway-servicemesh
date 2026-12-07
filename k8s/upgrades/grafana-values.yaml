@@ -1,0 +1,11 @@
+env:
+  GF_SERVER_ROOT_URL: ""
+  GF_SERVER_SERVE_FROM_SUB_PATH: "false"
+service:
+  type: NodePort
+  nodePort: 31754
+persistence:
+  enabled: true
+  type: pvc
+  size: 10Gi
+  # storageClassName: default # Uncomment if required by your storage provisioner

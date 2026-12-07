@@ -1,0 +1,66 @@
+syntax = "proto3";
+
+package order;
+
+service OrderService {
+  rpc CreateOrder (CreateOrderRequest) returns (CreateOrderResponse);
+  rpc ListOrders (ListOrdersRequest) returns (ListOrdersResponse);
+  rpc GetOrderDetails (GetOrderDetailsRequest) returns (OrderDetailsResponse);
+}
+
+message OrderItemInput {
+  string product_id = 1;
+  string product_name = 2;
+  double unit_price = 3;
+  int32 quantity = 4;
+}
+
+message CreateOrderRequest {
+  string user_id = 1;
+  string shipping_address = 2;
+  repeated OrderItemInput items = 3;
+}
+
+message CreateOrderResponse {
+  string order_id = 1;
+  string status = 2;
+  double grand_total = 3;
+}
+
+message ListOrdersRequest {
+  string user_id = 1;
+}
+
+message OrderSummary {
+  string order_id = 1;
+  string status = 2;
+  double grand_total = 3;
+  string created_at = 4;
+}
+
+message ListOrdersResponse {
+  repeated OrderSummary orders = 1;
+}
+
+message GetOrderDetailsRequest {
+  string order_id = 1;
+  string user_id = 2;
+}
+
+message OrderItem {
+  string product_id = 1;
+  string product_name = 2;
+  int32 quantity = 3;
+  double unit_price = 4;
+  double item_total = 5;
+}
+
+message OrderDetailsResponse {
+  string order_id = 1;
+  string user_id = 2;
+  string shipping_address = 3;
+  string status = 4;
+  double grand_total = 5;
+  string created_at = 6;
+  repeated OrderItem items = 7;
+}

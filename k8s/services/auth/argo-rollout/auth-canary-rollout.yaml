@@ -1,0 +1,103 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: auth-success-rate
+  namespace: default
+spec:
+  metrics:
+  - name: success-rate
+    interval: 5s
+    successCondition: result[0] >= 0.99
+    failureLimit: 2
+    provider:
+      prometheus:
+        address: http://prometheus-server.observability.svc.cluster.local:80
+        query: |
+          (
+            1 - (
+              (
+                sum(increase(istio_requests_total{reporter="waypoint",job="istio-envoy",destination_service_name="auth-service",grpc_response_status=~"2|4|13|14|15"}[2m]))
+              )
+              /
+              sum(increase(istio_requests_total{reporter="waypoint",job="istio-envoy",destination_service_name="auth-service"}[2m]))
+            )
+          ) or vector(1)
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: auth-service
+  namespace: default
+  labels:
+    app: auth-service
+    app.kubernetes.io/version: "v1"
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: auth-service
+  template:
+    metadata:
+      labels:
+        app: auth-service
+    spec:
+      containers:
+      - name: auth-service
+        image: ghcr.io/pawanbattu/devday-ecommerce-auth-service:v1
+        imagePullPolicy: Always
+        env:
+        - name: PORT
+          value: "50051"
+        - name: POSTGRES_HOST
+          value: "postgres"
+        - name: POSTGRES_PORT
+          value: "5432"
+        - name: OTEL_SERVICE_NAME
+          value: "auth-service"
+        - name: OTEL_EXPORTER_OTLP_ENDPOINT
+          value: "http://jaeger:4317"
+        envFrom:
+        - secretRef:
+            name: app-secrets
+        ports:
+        - containerPort: 50051
+        startupProbe:
+          tcpSocket:
+            port: 50051
+          initialDelaySeconds: 2
+          periodSeconds: 2
+          failureThreshold: 30
+        readinessProbe:
+          tcpSocket:
+            port: 50051
+          initialDelaySeconds: 0
+          periodSeconds: 120
+          timeoutSeconds: 3
+          failureThreshold: 3
+        livenessProbe:
+          tcpSocket:
+            port: 50051
+          initialDelaySeconds: 10
+          periodSeconds: 120
+          timeoutSeconds: 3
+          failureThreshold: 3
+  strategy:
+    canary:
+      trafficRouting:
+        istio:
+          virtualService:
+            name: auth-service-retry
+            routes:
+            - primary
+          destinationRule:
+            name: auth-circuit-breaker
+            canarySubsetName: canary
+            stableSubsetName: stable
+      analysis:
+        templates:
+        - templateName: auth-success-rate
+      steps:
+      - setWeight: 20
+      - pause: { duration: 30s }
+      - setWeight: 50
+      - pause: { duration: 1m }
